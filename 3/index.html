@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SYDE 572 - Assignment 3</title>
+<link rel="stylesheet" href="../style.css">
+<script>
+  window.MathJax = {
+    tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] }
+  };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js" defer></script>
+</head>
+<body>
+
+<h1>SYDE 572 - Assignment 3</h1>
+<p>Principal component analysis: PCA by hand on a five-point dataset, then marginal views, PCA, variance explained and ISOMAP on the Iris dataset. All numbers below come directly from running <code>a3part1.py</code>, <code>a3part2.py</code>, <code>a3part3.py</code> and <code>a3part5.py</code>.</p>
+
+<nav>
+  <a href="../index.html">&larr; All assignments</a>
+  <a href="#part1">Part 1: PCA by Hand</a>
+  <a href="#part2">Part 2: Visualization</a>
+  <a href="#part3">Part 3: PCA</a>
+  <a href="#part4">Part 4: Compression</a>
+  <a href="#part5">Part 5: ISOMAP</a>
+  <a href="https://github.com/victoriachakma/VC572" target="_blank" rel="noopener noreferrer">GitHub repo &#8599;</a>
+</nav>
+
+<!-- ================= PART 1 ================= -->
+<h2 id="part1">Part 1 - PCA by Hand</h2>
+<p>Dataset: $(-2,-1),\ (-1,0),\ (0,1),\ (1,2),\ (2,3)$, five examples with two features each. Find the first principal component, then the L2 reconstruction error of $(3,3)$ and $(3,4)$ when each point is compressed to one number and rebuilt from it.</p>
+
+<h3>Approach</h3>
+<p>
+  PCA looks for the unit direction $\mathbf{w}$ ($\|\mathbf{w}\| = 1$) that the data varies along the most. Maximizing the variance of the projections and minimizing the total orthogonal distance from the points to the line are the same problem: by Pythagoras, each point's squared distance from the mean splits into the part along $\mathbf{w}$ plus the part perpendicular to it, and the total is fixed, so making one as large as possible makes the other as small as possible. The solution is the eigenvector of the covariance matrix with the largest eigenvalue.
+</p>
+<p>
+  The data has to be centred first. PCA directions are lines through the origin, so without centring the "best line" is forced through $(0,0)$ instead of through the middle of the data.
+</p>
+<p>
+  Once $\mathbf{w}_1$ is known, a test point is centred with the <em>training</em> mean (since $\boldsymbol{\mu}$ is part of the fitted model), compressed to a single number, and rebuilt from it:
+  $$\mathbf{x}_c = \mathbf{x} - \boldsymbol{\mu}, \qquad z = \mathbf{w}_1^T\mathbf{x}_c, \qquad \hat{\mathbf{x}}_c = z\,\mathbf{w}_1, \qquad \mathbf{e} = \mathbf{x}_c - \hat{\mathbf{x}}_c$$
+  I work in centred coordinates throughout. Adding $\boldsymbol{\mu}$ back to both $\mathbf{x}_c$ and $\hat{\mathbf{x}}_c$ would shift them by the same amount, so $\|\mathbf{e}\|_2$ is the same either way. Geometrically, $\hat{\mathbf{x}}_c$ is the closest point on the PC1 line, so the error is the point's perpendicular distance to that line.
+</p>
+
+<h3>Handwritten solution</h3>
+<embed class="pdf" src="media/part1_hand.pdf" type="application/pdf">
+<p class="pdf-fallback">
+  If the PDF doesn't display inline,
+  <a href="https://github.com/victoriachakma/VC572/blob/main/3/media/part1_hand.pdf" target="_blank" rel="noopener noreferrer">view it on GitHub</a>.
+</p>
+
+<h3>Walkthrough</h3>
+<p>
+  <strong>Centring.</strong> The feature means are $\mu_1 = (-2-1+0+1+2)/5 = 0$ and $\mu_2 = (-1+0+1+2+3)/5 = 1$, so $\boldsymbol{\mu} = (0,\ 1)$. Subtracting it from every row gives the centred points $(-2,-2),\ (-1,-1),\ (0,0),\ (1,1),\ (2,2)$.
+</p>
+<p>
+  <strong>1.1) First principal component.</strong> Every centred point has $x_2 = x_1$, so all five lie exactly on the line through the origin in the direction $(1,1)$. That line passes through every point, so its total orthogonal distance is 0, which can't be beaten, and the first PC has to point along it. Normalizing, $\|(1,1)\|_2 = \sqrt{2}$, so
+  $$\mathbf{w}_1 = \tfrac{1}{\sqrt{2}}\,(1,\ 1) \approx (0.7071,\ 0.7071)$$
+  ($-\mathbf{w}_1$ is equally valid, since a PC is only defined up to sign.) The covariance matrix confirms it: $\Sigma = \tfrac{1}{5}X_c^TX_c = \begin{bmatrix} 2 & 2 \\ 2 & 2 \end{bmatrix}$ has eigenvalues 4 and 0, with $(1,1)/\sqrt{2}$ as the eigenvector for 4. The zero eigenvalue means there is no spread at all in the perpendicular direction $(1,-1)/\sqrt{2}$.
+</p>
+<p>
+  <strong>1.2) Reconstruction error of (3, 3).</strong> Centring gives $\mathbf{x}_c = (3,3) - (0,1) = (3,\ 2)$. The projection coefficient is $z = \tfrac{1}{\sqrt{2}}(3 + 2) = 5/\sqrt{2} \approx 3.5355$, so the projected point is $\hat{\mathbf{x}}_c = \tfrac{5}{\sqrt{2}} \cdot \tfrac{1}{\sqrt{2}}(1,1) = (2.5,\ 2.5)$. The error is
+  $$\mathbf{e} = (3,\ 2) - (2.5,\ 2.5) = (0.5,\ -0.5), \qquad \|\mathbf{e}\|_2 = \sqrt{0.5^2 + (-0.5)^2} = \sqrt{0.5} = \tfrac{1}{\sqrt{2}} \approx \mathbf{0.7071}$$
+  The leftover vector $(0.5,-0.5)$ points along the second PC direction, which is exactly the information the 1-D code throws away. In the original coordinates, the reconstruction is $(2.5,\ 3.5)$.
+</p>
+<p>
+  <strong>1.3) Reconstruction error of (3, 4).</strong> Centring gives $\mathbf{x}_c = (3,\ 3)$, so $z = \tfrac{1}{\sqrt{2}}(3 + 3) = 6/\sqrt{2}$ and $\hat{\mathbf{x}}_c = \tfrac{6}{\sqrt{2}} \cdot \tfrac{1}{\sqrt{2}}(1,1) = (3,\ 3)$. The error is $\mathbf{e} = (0,\ 0)$, so $\|\mathbf{e}\|_2 = \mathbf{0}$. That's because $(3,4)$ lies on the original data's line $x_2 = x_1 + 1$, so its centred version lies exactly on the first principal component and nothing is lost.
+</p>
+
+<h3>Results summary</h3>
+<table>
+  <tr><th>Quantity</th><th>Value</th></tr>
+  <tr><td>Mean $\boldsymbol{\mu}$</td><td>$(0,\ 1)$</td></tr>
+  <tr><td>Covariance eigenvalues ($\tfrac{1}{n}$)</td><td>$\lambda_1 = 4,\ \lambda_2 = 0$</td></tr>
+  <tr><td>First PC $\mathbf{w}_1$</td><td>$\tfrac{1}{\sqrt{2}}(1,\ 1) \approx (0.7071,\ 0.7071)$</td></tr>
+  <tr><td>$(3,3)$: code $z$, reconstruction $\hat{\mathbf{x}}_c$ (centred), L2 error</td><td>$5/\sqrt{2} \approx 3.5355$, $(2.5,\ 2.5)$, <strong>$1/\sqrt{2} \approx 0.7071$</strong></td></tr>
+  <tr><td>$(3,4)$: code $z$, reconstruction $\hat{\mathbf{x}}_c$ (centred), L2 error</td><td>$6/\sqrt{2} \approx 4.2426$, $(3,\ 3)$, <strong>0</strong></td></tr>
+</table>
+
+<figure>
+  <img src="media/plot_a3_part1_pca_by_hand.png" alt="Part 1 data, mean, PC1 line and reconstructions of (3,3) and (3,4)">
+  <figcaption>Figure 1: The five data points, the mean, the PC1 line, and the two test points (squares) with their reconstructions (hollow circles). The dashed segment is the 0.7071 error for (3, 3).</figcaption>
+</figure>
+
+<p>
+  <em>Comment:</em> Centring is what makes these answers come out this way. If the mean is skipped and the line is forced through the origin, the answers swap: $(3,3)$ would get error 0 and $(3,4)$ would get 0.7071. The hand results were checked in <code>a3part1.py</code>, which prints both versions and also confirms the eigenvector against an SVD of $X_c$ (singular values $\sqrt{20}$ and 0, so $\sigma^2/n = 4$ and 0, matching the eigenvalues).
+</p>
+
+<!-- ================= PART 2 ================= -->
+<h2 id="part2">Part 2 - Data Visualization</h2>
+
+<h3>Method</h3>
+<p>
+  The Iris data has 150 flowers (50 each of <em>setosa</em>, <em>versicolor</em> and <em>virginica</em>) with four features, all in cm: sepal length, sepal width, petal length and petal width. I use the UCI <code>iris.data</code> file, stored next to the scripts so they run offline (the loader falls back to scikit-learn's bundled copy if the file is missing). The UCI file has two known transcription errors (rows 35 and 38) relative to Fisher's original paper, which scikit-learn's copy corrects. I kept the UCI values since that is the version the assignment links, so a few numbers differ from scikit-learn-based references in the second or third decimal.
+</p>
+<p>
+  "Marginalizing" here means keeping a subset of the features and dropping the rest. I plot every 1-feature, 2-feature and 3-feature subset (4 + 6 + 4 views). To back up "nice clusters" with a number instead of just eyeballing it, each view is also scored with the mean 10-fold stratified cross-validation accuracy of a 5-nearest-neighbour classifier that only sees those features. Higher accuracy means the classes are more separable in that view.
+</p>
+
+<h3>Results</h3>
+<p><strong>1-D marginals</strong></p>
+<figure>
+  <img src="media/plot_a3_part2_1d.png" alt="Histograms of each Iris feature by class">
+  <figcaption>Figure 2: Class histograms for each feature on its own.</figcaption>
+</figure>
+
+<p><strong>2-D marginals</strong></p>
+<figure>
+  <img src="media/plot_a3_part2_2d.png" alt="Scatter plots of all six feature pairs">
+  <figcaption>Figure 3: All six feature pairs.</figcaption>
+</figure>
+
+<p><strong>3-D marginals</strong></p>
+<figure>
+  <img src="media/plot_a3_part2_3d.png" alt="3D scatter plots of all four feature triples">
+  <figcaption>Figure 4: All four feature triples.</figcaption>
+</figure>
+
+<table>
+  <tr><th>Features kept</th><th>5-NN CV accuracy</th></tr>
+  <tr><td>Sepal length</td><td>0.673</td></tr>
+  <tr><td>Sepal width</td><td>0.527</td></tr>
+  <tr><td>Petal length</td><td>0.947</td></tr>
+  <tr><td><strong>Petal width</strong></td><td><strong>0.960</strong></td></tr>
+  <tr><td>Sepal length + Sepal width</td><td>0.773</td></tr>
+  <tr><td>Sepal length + Petal length</td><td>0.940</td></tr>
+  <tr><td>Sepal length + Petal width</td><td>0.960</td></tr>
+  <tr><td>Sepal width + Petal length</td><td>0.947</td></tr>
+  <tr><td>Sepal width + Petal width</td><td>0.947</td></tr>
+  <tr><td><strong>Petal length + Petal width</strong></td><td><strong>0.960</strong></td></tr>
+  <tr><td>Sepal length + Sepal width + Petal length</td><td>0.953</td></tr>
+  <tr><td>Sepal length + Sepal width + Petal width</td><td>0.947</td></tr>
+  <tr><td>Sepal length + Petal length + Petal width</td><td>0.953</td></tr>
+  <tr><td>Sepal width + Petal length + Petal width</td><td>0.960</td></tr>
+  <tr><td>All four features (reference)</td><td>0.953</td></tr>
+</table>
+
+<p>
+  <em>Comment:</em> Yes, the petal features give clean clusters, and the sepal features mostly don't.
+</p>
+<p>
+  <em>Petal length or petal width alone</em> already separates setosa perfectly. Setosa petals are 1.0&ndash;1.9 cm long, while the shortest versicolor or virginica petal is 3.0 cm, so there is a 1.1 cm empty gap (Figure 2, bottom row). Petal width shows the same thing (setosa 0.1&ndash;0.6 cm, the others at least 1.0 cm). Versicolor and virginica overlap on both: the best single threshold still misclassifies 7 of their 100 flowers on petal length (at 4.7 cm) and 6 on petal width (at 1.6 cm).
+</p>
+<p>
+  <em>Sepal length or width alone</em> is weak (67% and 53% accuracy, where 33% is chance). Every class overlaps heavily on these. Sepal width is the only feature where setosa is the largest on average (3.42 cm vs. 2.77 and 2.97), which is what makes the <em>sepal length + sepal width</em> pair interesting: in 2-D, setosa splits off cleanly into the upper-left (Figure 3, top-left), even though neither feature does it alone. Versicolor and virginica are still mixed in that view (77% overall).
+</p>
+<p>
+  <em>Best views:</em> the <strong>petal length + petal width</strong> pair (Figure 3, bottom-right) is the clearest picture. Setosa is a tight isolated blob, and versicolor and virginica form two clusters along a diagonal with only a small overlap near (4.8, 1.7). Adding more features doesn't help: no 3-D view or the full 4-D data beats 0.960, because the sepal measurements add mostly within-class noise. In every view, the remaining errors are versicolor/virginica confusions, never setosa.
+</p>
+
+<!-- ================= PART 3 ================= -->
+<h2 id="part3">Part 3 - PCA</h2>
+
+<h3>Method</h3>
+<p>
+  PCA is fit with <code>sklearn.decomposition.PCA</code>, which centres the data (subtracts the mean of each feature) and then takes the SVD. I did not standardize the features: all four are lengths in cm, so their scales are already comparable, and standardizing would change what "variance explained" means in Part 4. (Results for standardized data are given at the end of Part 4 as a check.) PCs are only defined up to sign, so the script flips each vector to make its largest loading positive, which makes the reported vectors reproducible across library versions. It also checks that the vectors are orthonormal and match the eigenvectors of the sample covariance matrix.
+</p>
+
+<h3>Results</h3>
+<p><strong>PCA axes</strong> (unit vectors in the original feature space; mean $\boldsymbol{\mu} = (5.8433,\ 3.0540,\ 3.7587,\ 1.1987)$ cm)</p>
+<table>
+  <tr><th>PC</th><th>Sepal length</th><th>Sepal width</th><th>Petal length</th><th>Petal width</th><th>Eigenvalue (variance, cm²)</th></tr>
+  <tr><td>$\mathbf{w}_1$</td><td>+0.3616</td><td>&minus;0.0823</td><td>+0.8566</td><td>+0.3588</td><td>4.2248</td></tr>
+  <tr><td>$\mathbf{w}_2$</td><td>+0.6565</td><td>+0.7297</td><td>&minus;0.1758</td><td>&minus;0.0747</td><td>0.2422</td></tr>
+  <tr><td>$\mathbf{w}_3$</td><td>&minus;0.5810</td><td>+0.5964</td><td>+0.0725</td><td>+0.5491</td><td>0.0785</td></tr>
+  <tr><td>$\mathbf{w}_4$</td><td>+0.3173</td><td>&minus;0.3241</td><td>&minus;0.4797</td><td>+0.7511</td><td>0.0237</td></tr>
+</table>
+
+<p><strong>Marginalized on the major axis (PC1)</strong></p>
+<figure>
+  <img src="media/plot_a3_part3_pca_1d.png" alt="Iris projected onto PC1">
+  <figcaption>Figure 5: Scores on PC1 only, as class histograms (top) and a jittered strip plot (bottom). 5-NN CV accuracy = 0.913.</figcaption>
+</figure>
+
+<p><strong>Marginalized on the top 2 axes</strong></p>
+<figure>
+  <img src="media/plot_a3_part3_pca_2d.png" alt="Iris projected onto PC1 and PC2">
+  <figcaption>Figure 6: Scores on PC1 and PC2. Arrows show where each original feature points in this plane (loadings scaled by 2.5). 5-NN CV accuracy = 0.960.</figcaption>
+</figure>
+
+<p><strong>Marginalized on the top 3 axes</strong></p>
+<figure>
+  <img src="media/plot_a3_part3_pca_3d.png" alt="Iris projected onto PC1, PC2 and PC3">
+  <figcaption>Figure 7: Scores on PC1, PC2 and PC3. 5-NN CV accuracy = 0.960.</figcaption>
+</figure>
+
+<p>
+  <em>Comment:</em> PC1 is dominated by petal length (loading 0.86), with smaller equal contributions from sepal length and petal width, so it is roughly an overall "flower size, especially petal size" axis. This is why it lines up with the best features from Part 2. On PC1 alone, setosa sits by itself (scores below about &minus;2) and versicolor and virginica are ordered left to right with some overlap, which is the same structure as the single petal features. PC2 is mostly sepal width and sepal length (0.73 and 0.66), the "sepal" directions that carry little class information. In Figure 6 it spreads each cluster vertically but adds almost no separation between classes, even though going from 1 to 2 PCs lifts 5-NN accuracy from 0.913 to 0.960. PC3 holds about 1.2% of the variance and the 3-D plot looks like the 2-D one with a thin extra dimension of noise; accuracy stays at 0.960.
+</p>
+
+<!-- ================= PART 4 ================= -->
+<h2 id="part4">Part 4 - Data Compression</h2>
+
+<h3>Method</h3>
+<p>
+  For the centred data matrix $X_c$ ($150 \times 4$), the total variance is proportional to its squared Frobenius norm, $\|X_c\|_F^2 = \sum_{i,j} x_{ij}^2 = \sum_k \sigma_k^2$, where $\sigma_k$ are the singular values. Keeping the top $k$ PCs, $W_k$ ($k \times 4$), the codes are $Z_k = X_c W_k^T$ and the reconstruction is $\hat{X}_k = Z_k W_k$. The fraction of variance explained is
+  $$\text{explained}(k) = 1 - \frac{\|X_c - \hat{X}_k\|_F^2}{\|X_c\|_F^2} = \frac{\sum_{i \le k} \sigma_i^2}{\sum_i \sigma_i^2}$$
+  The script computes the left-hand side directly from the reconstructions and asserts that it equals the eigenvalue ratio on the right.
+</p>
+
+<h3>Results</h3>
+<figure>
+  <img src="media/plot_a3_part4_variance.png" alt="Variance explained by each PC and cumulatively">
+  <figcaption>Figure 8: Variance explained by each PC (bars) and cumulatively (line). The dashed line is the 50% threshold.</figcaption>
+</figure>
+<table>
+  <tr><th>PCs kept ($k$)</th><th>$\|X_c - \hat{X}_k\|_F^2$</th><th>Variance explained</th></tr>
+  <tr><td style="text-align: center;">0</td><td>680.8244</td><td>0.00%</td></tr>
+  <tr><td style="text-align: center;">1</td><td>51.3231</td><td>92.46%</td></tr>
+  <tr><td style="text-align: center;"><strong>2</strong></td><td><strong>15.2288</strong></td><td><strong>97.76%</strong></td></tr>
+  <tr><td style="text-align: center;">3</td><td>3.5288</td><td>99.48%</td></tr>
+  <tr><td style="text-align: center;">4</td><td>0.0000</td><td>100.00%</td></tr>
+</table>
+
+<p>
+  <em>4.1) Two-dimensional representation:</em> the top 2 PCs explain <strong>97.76%</strong> of the variance:
+  $$1 - \frac{15.2288}{680.8244} = 0.9776$$
+  The lost 2.24% is the squared distance from each flower to its projection on the PC1&ndash;PC2 plane, summed over all 150 flowers. That works out to an RMS reconstruction error of $\sqrt{15.23/150} \approx 0.32$ cm per flower.
+</p>
+<p>
+  <em>4.2) PCs for 50%:</em> <strong>one</strong>. PC1 alone explains 92.46%, well past 50%. So Iris is close to one-dimensional in terms of variance, and that one dimension is mostly petal size.
+</p>
+<p>
+  <em>Robustness check:</em> if the features are standardized first (each scaled to unit variance), the PCs explain 72.77%, 23.03%, 3.68% and 0.52%. The 2-D representation then explains 95.80% and one PC is still enough for 50%, so both answers hold either way. The unstandardized numbers are higher because petal length has by far the largest raw variance and PC1 can line up with it.
+</p>
+
+<!-- ================= PART 5 ================= -->
+<h2 id="part5">Part 5 - Non-linear Components (ISOMAP)</h2>
+
+<h3>Method</h3>
+<p>
+  ISOMAP replaces Euclidean distances with approximate geodesic distances: build a graph that links each point to its $k = 3$ nearest neighbours (edge weight = Euclidean distance), take shortest paths through that graph, then find a 2-D embedding whose Euclidean distances match those geodesic distances (MDS). I ran it two ways:
+</p>
+<ul>
+  <li><strong><code>sklearn.manifold.Isomap(n_neighbors=3, n_components=2)</code></strong>, as the assignment asks. Note that scikit-learn's version actually solves the MDS step in closed form (classical MDS via an eigendecomposition), not by gradient descent.</li>
+  <li><strong>The same geodesic distances, with metric MDS fitted by gradient descent</strong>, to match the handout's description. It minimizes the raw stress $\sum_{i&lt;j}\left(\|\mathbf{z}_i - \mathbf{z}_j\| - D_{ij}\right)^2$. With step size $1/(2n)$, each gradient step is exactly the SMACOF (Guttman) update, which is guaranteed never to increase the stress. Best of 4 random starts.</li>
+</ul>
+<p>
+  <em>A problem with $k = 3$:</em> the 3-NN graph on Iris is <strong>disconnected</strong>. It splits into two pieces, the 50 setosa flowers and the other 100, so the geodesic distance between a setosa and any other flower is infinite. Recent scikit-learn versions patch this with a warning by adding the shortest Euclidean edge between the pieces (here flower 24, setosa, to flower 99, versicolor, length 1.64 cm); older versions just return infinities. My own geodesic code does the same bridging explicitly, so the script works on any version, and it matches scikit-learn's geodesic distances to within $10^{-12}$. The data also has 3 exact duplicate flowers, whose zero-length edges are kept with a tiny positive weight, since a sparse graph would otherwise drop them.
+</p>
+
+<h3>Results</h3>
+<figure>
+  <img src="media/plot_a3_part5_isomap.png" alt="ISOMAP embeddings of Iris with 3 nearest neighbours">
+  <figcaption>Figure 9: ISOMAP with 3 nearest neighbours: scikit-learn's version (left) and the gradient-descent MDS version on the same geodesic distances (right). The dashed line is the single bridging edge between the two graph components.</figcaption>
+</figure>
+<figure>
+  <img src="media/plot_a3_part5_pca_vs_isomap.png" alt="PCA vs ISOMAP 2D embeddings side by side">
+  <figcaption>Figure 10: PCA (left) vs. scikit-learn ISOMAP (right), both 2-D.</figcaption>
+</figure>
+<figure>
+  <img src="media/plot_a3_part5_mds_convergence.png" alt="Gradient-descent MDS stress vs iteration">
+  <figcaption>Figure 11: Stress versus iteration for the gradient-descent MDS fit (450 iterations, normalized stress-1 = 0.056).</figcaption>
+</figure>
+
+<p>
+  The two criteria the assignment asks for are compression and classification. For compression, ISOMAP has no reconstruction $\hat{X}$, so the Frobenius measure from Part 4 can't be used. Instead I use residual variance, $1 - R^2$ between the distances a method is trying to preserve and the distances in its 2-D embedding (the measure from the original ISOMAP paper, where lower is better). For classification I use 5-NN and 1-NN 10-fold CV accuracy on the 2-D embedding.
+</p>
+<table>
+  <tr><th>Method (2-D)</th><th>Residual variance (own distances)</th><th>Residual variance (Euclidean)</th><th>5-NN CV accuracy</th><th>1-NN CV accuracy</th></tr>
+  <tr><td><strong>PCA</strong></td><td><strong>0.0032</strong></td><td><strong>0.0032</strong></td><td><strong>0.960</strong></td><td>0.953</td></tr>
+  <tr><td>ISOMAP, scikit-learn ($k=3$)</td><td>0.0163</td><td>0.0457</td><td>0.947</td><td>0.940</td></tr>
+  <tr><td>ISOMAP, gradient-descent MDS ($k=3$)</td><td>0.0100</td><td>&ndash;</td><td>0.953</td><td>0.973</td></tr>
+  <tr><td>All 4 original features (reference)</td><td>&ndash;</td><td>&ndash;</td><td>0.953</td><td>0.960</td></tr>
+</table>
+<p>Sensitivity of scikit-learn ISOMAP to the neighbourhood size:</p>
+<table>
+  <tr><th>$k$</th><th>Graph components</th><th>Residual variance</th><th>5-NN CV accuracy</th></tr>
+  <tr><td style="text-align: center;">3</td><td>2</td><td>0.0163</td><td>0.947</td></tr>
+  <tr><td style="text-align: center;">5</td><td>2</td><td>0.0108</td><td>0.947</td></tr>
+  <tr><td style="text-align: center;">8</td><td>2</td><td>0.0083</td><td>0.967</td></tr>
+  <tr><td style="text-align: center;">12</td><td>2</td><td>0.0080</td><td>0.960</td></tr>
+  <tr><td style="text-align: center;">20</td><td>2</td><td>0.0069</td><td>0.967</td></tr>
+</table>
+
+<p>
+  <em>Comment:</em> For Iris, <strong>PCA is preferable</strong>.
+</p>
+<p>
+  <em>Compression.</em> PCA keeps 97.76% of the variance in 2-D and preserves pairwise Euclidean distances almost perfectly (residual variance 0.003). ISOMAP preserves its own geodesic distances about five times worse (0.016) and the original distances much worse (0.046). PCA is also a linear map with an inverse: any flower, including a new one, can be projected with $\mathbf{z} = W(\mathbf{x} - \boldsymbol{\mu})$ and reconstructed with $\hat{\mathbf{x}} = \boldsymbol{\mu} + W^T\mathbf{z}$, and the axes in the Part 3 table have a physical meaning. ISOMAP gives coordinates for these 150 flowers only, with no reconstruction and no interpretable axes, and its result depends on $k$ and, for the gradient-descent version, on the random start.
+</p>
+<p>
+  <em>Classification.</em> All three embeddings are within 1&ndash;3 flowers of each other (one flower is 0.0067 accuracy), which is within the noise of 10-fold CV on 150 points. PCA's 0.960 matches the best single-feature view from Part 2. The gradient-descent ISOMAP's 0.973 1-NN score is the highest number in the table, but its 5-NN score is lower than PCA's, so I wouldn't read it as a real improvement. Increasing $k$ helps ISOMAP slightly, mostly because a larger neighbourhood makes the geodesic distances closer to plain Euclidean ones, which makes ISOMAP behave more like PCA.
+</p>
+<p>
+  <em>Why ISOMAP doesn't help here.</em> The manifold argument in the handout is about data where straight-line distance between very different items is meaningless. Iris isn't like that: it's four length measurements of three closely related species, the classes are already nearly linearly arranged along PC1, and 92% of the variance is on a single straight axis. There's no curved manifold for ISOMAP to unroll. With $k = 3$ it actually makes things worse in a specific way: setosa and the other two species end up in separate graph components joined by one artificial edge, so every setosa-to-other distance runs through that one 1.64 cm link. That's why setosa is squashed into a thin line in Figure 9. The disconnected graph does say something real (setosa is its own cluster, and it stays disconnected even at $k = 20$), but PCA shows that same fact without the distortion.
+</p>
+
+<h3>Code</h3>
+<p>
+  Full implementation files:
+  <a href="https://github.com/victoriachakma/VC572/blob/main/3/a3part1.py" target="_blank" rel="noopener noreferrer">a3part1.py on GitHub &#8599;</a> |
+  <a href="https://github.com/victoriachakma/VC572/blob/main/3/a3part2.py" target="_blank" rel="noopener noreferrer">a3part2.py on GitHub &#8599;</a> |
+  <a href="https://github.com/victoriachakma/VC572/blob/main/3/a3part3.py" target="_blank" rel="noopener noreferrer">a3part3.py on GitHub &#8599;</a> |
+  <a href="https://github.com/victoriachakma/VC572/blob/main/3/a3part5.py" target="_blank" rel="noopener noreferrer">a3part5.py on GitHub &#8599;</a>
+</p>
+<p>Each part has its own function: <code>pca_by_hand</code> (Part 1) in <code>a3part1.py</code>; <code>data_visualization</code> (Part 2) in <code>a3part2.py</code>; <code>pca_iris</code> (Part 3) and <code>data_compression</code> (Part 4) in <code>a3part3.py</code>; <code>isomap_vs_pca</code> (Part 5) in <code>a3part5.py</code>. Every script loads the data with <code>load_iris_data</code>, which reads <code>iris.data</code> next to the script and falls back to scikit-learn's copy. Figures are saved to <code>media/</code> next to the script regardless of the working directory.</p>
+
+<p><strong>Part 1 - reconstruction from one PC:</strong></p>
+<pre><code>def reconstruction_error(x, mu, w):
+    """L2 error of reconstructing x from its 1-D code z = w^T (x - mu)."""
+    z = w @ (x - mu)
+    x_hat = mu + z * w
+    return z, x_hat, np.linalg.norm(x - x_hat)</code></pre>
+
+<p><strong>Part 4 - variance explained from Frobenius norms:</strong></p>
+<pre><code>Xc = X - X.mean(axis=0)
+total = np.linalg.norm(Xc, "fro") ** 2
+for k in range(5):
+    Wk = W[:k]
+    Xhat = (Xc @ Wk.T) @ Wk if k else np.zeros_like(Xc)
+    resid = np.linalg.norm(Xc - Xhat, "fro") ** 2
+    frob = 1 - resid / total
+    assert np.isclose(frob, evals[:k].sum() / evals.sum())</code></pre>
+
+<p><strong>Part 5 - geodesic distances (with the disconnected-graph fix) and gradient-descent MDS:</strong></p>
+<pre><code>def geodesic_distances(X, k=3):
+    E = cdist(X, X)
+    A = kneighbors_graph(X, n_neighbors=k, mode="connectivity").toarray().astype(bool)
+    A = A | A.T                                   # i~j if either is in the other's k-NN
+    G = np.where(A, np.maximum(E, 1e-12), 0.0)    # 0 means "no edge"
+    n_comp, labels = connected_components(csr_matrix(G), directed=False)
+    bridges = []
+    for a in range(n_comp):
+        for b in range(a + 1, n_comp):
+            ia, ib = np.flatnonzero(labels == a), np.flatnonzero(labels == b)
+            sub = E[np.ix_(ia, ib)]
+            r, c = np.unravel_index(np.argmin(sub), sub.shape)
+            i, j = ia[r], ib[c]
+            G[i, j] = G[j, i] = max(E[i, j], 1e-12)
+            bridges.append((i, j, E[i, j]))
+    D = shortest_path(csr_matrix(G), method="D", directed=False)
+    assert np.all(np.isfinite(D)), "graph is still disconnected"
+    return D, n_comp, labels, bridges
+
+
+def mds_gradient_descent(D, n_components=2, iters=500, n_init=4, seed=0, tol=1e-9):
+    n = len(D)
+    rng = np.random.RandomState(seed)
+    best = (np.inf, None, None)
+    for _ in range(n_init):
+        Z = rng.randn(n, n_components) * D.std()
+        history = []
+        for _ in range(iters):
+            Dz = squareform(pdist(Z))
+            stress = np.sum(np.triu(Dz - D, 1) ** 2)
+            history.append(stress)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                ratio = np.where(Dz &gt; 0, (Dz - D) / Dz, 0.0)
+            grad = 2 * (ratio.sum(axis=1)[:, None] * Z - ratio @ Z)
+            Z = Z - grad / (2 * n)
+            if len(history) &gt; 1 and history[-2] - history[-1] &lt; tol * history[-2]:
+                break
+        if history[-1] &lt; best[0]:
+            best = (history[-1], Z - Z.mean(axis=0), history)
+    return best[1], best[0], best[2]</code></pre>
+
+</body>
+</html>
