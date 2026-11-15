@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SYDE 572 - Assignment 4</title>
+<link rel="stylesheet" href="../style.css">
+<script>
+  window.MathJax = {
+    tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] }
+  };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js" defer></script>
+</head>
+<body>
+ 
+<h1>SYDE 572 - Assignment 4</h1>
+<p>Text classification with Naive Bayes: estimating the model from customer reviews, classifying unseen reviews as positive or negative, and looking at where it goes wrong, plus three of the optional tasks: a learning curve, the most informative words, and domain sensitivity. The Naive Bayes code is my own (no scikit-learn). All numbers below come directly from running <code>a4.py</code> (Parts 1&ndash;3) and <code>a4optional.py</code> (optional tasks).</p>
+ 
+<nav>
+  <a href="../index.html">&larr; All assignments</a>
+  <a href="#data">Data</a>
+  <a href="#part1">Part 1: Estimating Parameters</a>
+  <a href="#part2">Part 2: Classification &amp; Evaluation</a>
+  <a href="#part3">Part 3: Error Analysis</a>
+  <a href="#opt-learning">Optional: Learning Curve</a>
+  <a href="#opt-words">Optional: Informative Words</a>
+  <a href="#opt-domain">Optional: Domain Sensitivity</a>
+  <a href="https://github.com/victoriachakma/VC572" target="_blank" rel="noopener noreferrer">GitHub repo &#8599;</a>
+</nav>
+ 
+<!-- ================= DATA ================= -->
+<h2 id="data">Data</h2>
+<p>
+  The data is <code>all_sentiment_shuffled.txt</code>, from the six review categories used by Blitzer et al. (2007): books, camera, dvd, health, music and software. Each line is one review, already split into lowercased tokens: topic, polarity (<code>pos</code> or <code>neg</code>), document ID, then the words. Only the words and the polarity are used here.
+</p>
+<table>
+  <tr><th>Set</th><th>Reviews</th><th>pos</th><th>neg</th></tr>
+  <tr><td>All</td><td>11,914</td><td>6,000</td><td>5,914</td></tr>
+  <tr><td>Training (first 80%)</td><td>9,531</td><td>4,847</td><td>4,684</td></tr>
+  <tr><td>Evaluation (last 20%)</td><td>2,383</td><td>1,153</td><td>1,230</td></tr>
+</table>
+<p>
+  As in the handout, the first 80% of the (already shuffled) file is used for training and the rest for evaluation. The median review is 99 tokens long, and the training vocabulary has 52,392 distinct words.
+</p>
+ 
+<!-- ================= PART 1 ================= -->
+<h2 id="part1">Part 1 - Estimating the Parameters</h2>
+ 
+<h3>Method</h3>
+<p>
+  Naive Bayes treats a document $d = (w_1, \dots, w_n)$ as a bag of words, and assumes the words are independent of each other once the label $c$ is known. The joint probability of the document and the label is then
+  $$P(d, c) = P(c)\prod_{i=1}^{n} P(w_i \mid c) \qquad\Longrightarrow\qquad \log P(d, c) = \log P(c) + \sum_{i=1}^{n} \log P(w_i \mid c)$$
+  Working in logs turns the product of many small numbers into a sum. For a 100-word review the product would be around $10^{-300}$, close to the limit of what a float can hold.
+</p>
+<p>
+  <code>train_nb</code> estimates the two kinds of probability by counting:
+</p>
+<ul>
+  <li><strong>Prior:</strong> $P(c) = \dfrac{\text{number of training reviews with label } c}{\text{number of training reviews}}$</li>
+  <li><strong>Word probabilities, with additive smoothing:</strong> $P(w \mid c) = \dfrac{\text{count}(w, c) + \alpha}{N_c + \alpha V}$, where $\text{count}(w, c)$ is how often word $w$ appears in reviews labelled $c$, $N_c$ is the total number of words in those reviews, and $V$ is the vocabulary size.</li>
+</ul>
+<p>
+  Smoothing matters because without it ($\alpha = 0$), any word that never appeared in one class would get probability 0 there, and a single such word would make the whole document's probability 0 for that class no matter what else it said. Adding $\alpha$ to every count gives every word some probability in every class. $\alpha = 1$ is the classic add-one (Laplace) smoothing. Part 2 picks $\alpha$ from the training data.
+</p>
+<p>
+  Words that never appeared in training at all are handled the same way: they are treated as a word with a count of 0, so they get probability $\alpha / (N_c + \alpha V)$. To keep the probabilities summing to 1, $V$ includes one extra slot for "any unseen word". The labels are not hard-coded: <code>train_nb</code> works with whatever set of labels it's given.
+</p>
+ 
+<h3>Results: sanity checks</h3>
+<p>Each row is a tiny document scored with <code>score_doc_label</code> and converted back from a log probability with <code>np.exp</code> (using $\alpha = 1$, as the handout's expected range assumes):</p>
+<table>
+  <tr><th>Document</th><th>$P(d, \text{pos})$</th><th>$P(d, \text{neg})$</th><th>Guess</th></tr>
+  <tr><td>great</td><td><strong>1.321e-03</strong></td><td>5.284e-04</td><td>pos</td></tr>
+  <tr><td>bad</td><td>1.723e-04</td><td><strong>4.547e-04</strong></td><td>neg</td></tr>
+  <tr><td>excellent</td><td><strong>2.907e-04</strong></td><td>6.405e-05</td><td>pos</td></tr>
+  <tr><td>waste</td><td>2.039e-05</td><td><strong>2.069e-04</strong></td><td>neg</td></tr>
+  <tr><td>boring</td><td>1.644e-05</td><td><strong>1.383e-04</strong></td><td>neg</td></tr>
+  <tr><td>recommend</td><td><strong>3.354e-04</strong></td><td>1.787e-04</td><td>pos</td></tr>
+  <tr><td>a top-quality performance</td><td><strong>3.542e-12</strong></td><td>1.810e-12</td><td>pos</td></tr>
+  <tr><td>not good</td><td>4.621e-06</td><td><strong>6.257e-06</strong></td><td>neg</td></tr>
+  <tr><td>not bad</td><td>7.395e-07</td><td><strong>3.051e-06</strong></td><td>neg</td></tr>
+</table>
+<p>
+  <em>Comment:</em> Both sanity checks pass.
+</p>
+<p>
+  <em>Sanity check 1:</em> the probability of a positive one-word document "great" is $1.32 \times 10^{-3}$, inside the expected 0.001&ndash;0.002 range and 2.5 times the negative score. "bad" goes the other way, with the negative score 2.6 times higher. The numbers are small because they are joint probabilities: $P(\text{pos}) \approx 0.51$ times the chance that a word drawn from a positive review is exactly "great", out of 52,000 possible words.
+</p>
+<p>
+  <em>Sanity check 2:</em> "top-quality" never appears in the training data, and the document still scores without crashing because unseen words get the smoothed zero-count probability. That factor is almost the same for both classes, so the decision is made by "a" and "performance", which lean slightly positive.
+</p>
+<p>
+  The last two rows are a preview of the model's main weakness. "not good" is correctly negative, but "not bad" is also called negative, because "not" and "bad" each lean negative on their own and the model has no way of seeing that together they cancel.
+</p>
+ 
+<!-- ================= PART 2 ================= -->
+<h2 id="part2">Part 2 - Classification and Evaluation</h2>
+ 
+<h3>Method</h3>
+<p>
+  <code>classify_nb</code> scores the document with every label and returns the label with the highest $\log P(d, c)$. Since $P(d)$ is the same for every label, this is the same as picking the label with the highest posterior $P(c \mid d)$. <code>classify_documents</code> applies it to a list of documents, and <code>accuracy</code> is the fraction of guesses that match the true labels.
+</p>
+<p>
+  <em>Choosing $\alpha$.</em> To keep the evaluation set untouched until the final number, $\alpha$ was chosen by 5-fold cross-validation on the training set only: split the 9,531 training reviews into 5 parts, train on 4 and test on the fifth, rotate, and average. The $\alpha$ with the best average accuracy is then used to train on the full training set.
+</p>
+<p>
+  <em>Uncertainty.</em> The test accuracy comes from a finite sample of 2,383 reviews, so I report a 95% confidence interval for it (the Wilson score interval for a binomial proportion). I also compare against a majority-class baseline that always guesses the most common training label, using a one-sided binomial test.
+</p>
+ 
+<h3>Results</h3>
+<figure>
+  <img src="media/plot_a4_part2_alpha.png" alt="Cross-validated accuracy vs smoothing parameter alpha">
+  <figcaption>Figure 1: 5-fold cross-validated accuracy on the training set for each smoothing strength $\alpha$ (error bars are &plusmn;1 standard error across folds).</figcaption>
+</figure>
+ 
+<table>
+  <tr><th>Quantity</th><th>Value</th></tr>
+  <tr><td>Chosen smoothing $\alpha$ (5-fold CV on training data)</td><td>3</td></tr>
+  <tr><td><strong>Test accuracy</strong></td><td><strong>81.49%</strong> (1,942 / 2,383)</td></tr>
+  <tr><td>95% confidence interval (Wilson)</td><td>[79.88%, 83.00%]</td></tr>
+  <tr><td>Test accuracy with plain add-one smoothing ($\alpha = 1$)</td><td>81.54%</td></tr>
+  <tr><td>Majority-class baseline (always "pos")</td><td>48.38%</td></tr>
+  <tr><td>Binomial test, Naive Bayes vs. baseline</td><td>$p = 1.5 \times 10^{-245}$</td></tr>
+</table>
+ 
+<p><strong>Confusion matrix</strong> (rows = true label, columns = guessed label)</p>
+<table>
+  <tr><th></th><th>Guessed neg</th><th>Guessed pos</th><th>Recall</th></tr>
+  <tr><td>True neg</td><td>1,041</td><td>189</td><td>84.63%</td></tr>
+  <tr><td>True pos</td><td>252</td><td>901</td><td>78.14%</td></tr>
+  <tr><td>Precision</td><td>80.51%</td><td>82.66%</td><td></td></tr>
+</table>
+ 
+<p>
+  <em>Comment:</em> The classifier gets <strong>81.49%</strong> of the evaluation reviews right, with a 95% confidence interval of 79.9%&ndash;83.0%. That's in the range Pang et al. (2002) report for Naive Bayes on movie reviews (around 78&ndash;81%). It is far above the 48.4% majority baseline: the baseline guesses "pos" because positives are slightly more common in training, but the evaluation set happens to be 51.6% negative.
+</p>
+<p>
+  <em>Smoothing:</em> Figure 1 shows the expected trade-off. With very little smoothing ($\alpha = 0.01$), a word seen only a handful of times in one class gets an extreme probability ratio, and the model trusts rare words too much (76.0%). Too much smoothing ($\alpha = 100$) pulls every word towards the same probability in both classes and washes out real differences (77.4%). The curve is flat between about 1 and 10, so the exact choice in that range doesn't matter much: $\alpha = 1$ and the chosen $\alpha = 3$ differ by one review on the test set (81.54% vs. 81.49%), well inside the confidence interval.
+</p>
+<p>
+  <em>Errors are not symmetric:</em> 252 positive reviews were called negative, but only 189 negative reviews were called positive, so recall is 84.6% for negative reviews and 78.1% for positive ones. Part 3 suggests one reason: positive reviews often mention a drawback ("the only criticism&hellip;"), and complaint words carry strong negative weight.
+</p>
+ 
+<!-- ================= PART 3 ================= -->
+<h2 id="part3">Part 3 - Error Analysis</h2>
+ 
+<h3>Method</h3>
+<p>
+  For each evaluation review, the model's confidence is the log-odds
+  $$\log P(\text{pos} \mid d) - \log P(\text{neg} \mid d) = \log\frac{P(\text{pos})}{P(\text{neg})} + \sum_{i} \left[\log P(w_i \mid \text{pos}) - \log P(w_i \mid \text{neg})\right]$$
+  which is positive when the model leans positive. Because it is a sum, each word's contribution can be read off directly. I took the misclassified reviews of 40 tokens or fewer, sorted them by how confident the model was in the wrong answer, and listed the words that pushed hardest toward that wrong answer.
+</p>
+ 
+<h3>Results</h3>
+<figure>
+  <img src="media/plot_a4_part3_confidence.png" alt="Histogram of log-odds for correct and misclassified reviews">
+  <figcaption>Figure 2: Log-odds for every evaluation review, split into correct (green) and misclassified (red). Values beyond &plusmn;60 are clipped.</figcaption>
+</figure>
+ 
+<table>
+  <tr><th>Statistic</th><th>Misclassified (441)</th><th>Correct (1,942)</th></tr>
+  <tr><td>Median |log-odds|</td><td>2.65</td><td>6.11</td></tr>
+  <tr><td>Median length (tokens)</td><td>105</td><td>102</td></tr>
+  <tr><td>Contains not / n't / no / never / nothing / but</td><td>86.8%</td><td>78.8%</td></tr>
+</table>
+ 
+<p><strong>The six short reviews the model was most confidently wrong about</strong> (word weights are $\log P(w \mid \text{pos}) - \log P(w \mid \text{neg})$):</p>
+<table>
+  <tr><th>Review</th><th>True</th><th>Guessed</th><th>Log-odds</th><th>Strongest words toward the wrong answer</th></tr>
+  <tr><td>"i bought zonealarm internet security suite for the included zonealarm pro firewall ( it cost much less that way ) . if i did n't already have norton antivirus , i 'd use the antivirus , too"</td><td>pos</td><td>neg</td><td>&minus;7.40</td><td>norton (&minus;1.35), zonealarm (&minus;1.24), antivirus (&minus;0.73)</td></tr>
+  <tr><td>"this movie is a reallllllllllllly scary movie . the only part i did n't like was that pervert mikks in the beginning . be warned of grossness . that is all i need to say"</td><td>pos</td><td>neg</td><td>&minus;4.49</td><td>warned (&minus;1.32), pervert (&minus;0.70), scary (&minus;0.49)</td></tr>
+  <tr><td>"excellent service , and the product worked extremely well . the only criticism i would have is the cost of postage . it was ridiculous , the product came in a big parcel , and inside was a dvd ."</td><td>pos</td><td>neg</td><td>&minus;3.89</td><td>ridiculous (&minus;1.90), postage (&minus;1.62), service (&minus;1.10)</td></tr>
+  <tr><td>"i needed this for my new macbook laptop that will give me apple and windows on the same machine . the laptop works fine , the pocketbook is thinner . you do what you have to do"</td><td>pos</td><td>neg</td><td>&minus;3.88</td><td>apple (&minus;1.15), machine (&minus;0.66), windows (&minus;0.59)</td></tr>
+  <tr><td>"was not impressed . narrow scoped , personal reflections , applications limited . i also read the male companion book wild at heart and was also not impressed"</td><td>neg</td><td>pos</td><td>+3.21</td><td>companion (+1.01), impressed (+1.00), heart (+0.98)</td></tr>
+  <tr><td>"this was not a waste of brad 's time or mine . good job !"</td><td>pos</td><td>neg</td><td>&minus;3.16</td><td>waste (&minus;2.29), brad (&minus;1.02), not (&minus;0.45)</td></tr>
+</table>
+ 
+<p>
+  <em>Comment:</em> The errors fall into four groups, and all of them come from the bag-of-words assumption: the model sees which words appear, but not how they relate to each other or what they refer to.
+</p>
+<p>
+  <em>1. Negation.</em> "not a waste of brad's time" and "was not impressed" (twice) are each classified the opposite way. "waste" is the single strongest negative word in the table, and "impressed" leans positive (67 of the 91 training reviews that use it are positive). The model counts "not" as one more slightly negative word, so it can't flip the meaning of the word after it. This is the same failure as "not bad" in the Part 1 sanity checks.
+</p>
+<p>
+  <em>2. Mixed reviews.</em> The postage review is positive about the product ("excellent", "worked extremely well") but spends half its words on a complaint about shipping. "ridiculous" and "postage" are strongly negative, because all 12 training reviews that mention "postage" are negative. Every word gets the same vote whether it describes the product or a side issue, so the complaint wins. This is probably why positive reviews are misclassified more often than negative ones (Part 2): satisfied reviewers often add "the only criticism&hellip;", while unhappy reviewers rarely add praise.
+</p>
+<p>
+  <em>3. Topic and brand words acting as sentiment.</em> The ZoneAlarm and MacBook reviews are mildly positive, but read like neutral descriptions. Their scores are driven by "norton", "zonealarm", "antivirus", "apple" and "windows". Software reviews overall are balanced in the training data (47.8% negative), but the reviews that mention Norton are 64 negative to 24 positive, and ZoneAlarm 10 to 3. The model learned "people who mention Norton are usually unhappy", which is a fact about the training reviews, not about this reviewer. Similarly, "companion", "heart" and "wild" push the "not impressed" book review towards positive because they appear mostly in positive book, music and dvd reviews.
+</p>
+<p>
+  <em>4. Words whose sentiment depends on the domain.</em> In the horror-movie review, "scary", "warned", "pervert" and "grossness" are what the reviewer liked about the film, but across all six categories those words show up in complaints. This is the domain-adaptation problem the Blitzer et al. paper is about: the same word can be praise for one product and a complaint about another.
+</p>
+<p>
+  <em>Overconfidence.</em> The model put 96&ndash;99.9% probability on each of these wrong answers. That isn't because the reviews are unusually clear; it comes from the independence assumption. Related words like "zonealarm", "firewall", "antivirus" and "internet" each count as separate evidence even though they say the same thing, so the log-odds add up much faster than they should. Overall the wrong guesses are much less confident than the right ones (median |log-odds| 2.65 vs. 6.11, and the red bars in Figure 2 cluster around 0), so the log-odds is still useful for ranking how sure the model is, even if the probabilities themselves shouldn't be taken literally. Length isn't the problem: misclassified reviews are about as long as correct ones (105 vs. 102 tokens). But misclassified reviews are more likely to contain a negation or contrast word (86.8% vs. 78.8%), which fits groups 1 and 2.
+</p>
+ 
+<!-- ================= OPTIONAL: LEARNING CURVE ================= -->
+<h2 id="opt-learning">Optional - Learning Curve</h2>
+ 
+<h3>Method</h3>
+<p>
+  The evaluation set stays fixed at the same 2,383 reviews. The classifier ($\alpha = 3$, as chosen in Part 2) is trained on random subsets of the training set, from 1% (95 reviews) up to 100% (9,531 reviews), and tested each time. Each size below 100% is repeated with 5 different random subsets, so the plot also shows how much the result depends on <em>which</em> reviews happen to be picked, not just how many. I also record the accuracy on the training subset itself, since the gap between training and test accuracy shows how much the model is overfitting.
+</p>
+ 
+<h3>Results</h3>
+<figure>
+  <img src="media/plot_a4_opt_learning_curve.png" alt="Learning curve: accuracy vs number of training documents">
+  <figcaption>Figure 3: Test accuracy (blue, mean &plusmn;1 standard deviation over 5 random subsets) and training accuracy (gray) against training-set size, on a log scale. The shaded band is the 95% confidence interval of the full-data test accuracy.</figcaption>
+</figure>
+<table>
+  <tr><th>Training data</th><th>Reviews</th><th>Test accuracy (mean of 5)</th><th>Std. dev.</th><th>Training accuracy</th></tr>
+  <tr><td>1%</td><td>95</td><td>55.35%</td><td>5.55</td><td>92.21%</td></tr>
+  <tr><td>2%</td><td>191</td><td>64.01%</td><td>5.31</td><td>97.59%</td></tr>
+  <tr><td>5%</td><td>477</td><td>69.45%</td><td>4.77</td><td>97.36%</td></tr>
+  <tr><td>10%</td><td>953</td><td>74.13%</td><td>2.12</td><td>95.36%</td></tr>
+  <tr><td>20%</td><td>1,906</td><td>77.48%</td><td>1.43</td><td>93.43%</td></tr>
+  <tr><td>30%</td><td>2,859</td><td>79.40%</td><td>0.80</td><td>92.96%</td></tr>
+  <tr><td>40%</td><td>3,812</td><td>79.47%</td><td>0.91</td><td>92.36%</td></tr>
+  <tr><td>50%</td><td>4,766</td><td>80.29%</td><td>0.92</td><td>92.05%</td></tr>
+  <tr><td>60%</td><td>5,719</td><td>80.74%</td><td>0.68</td><td>91.68%</td></tr>
+  <tr><td>70%</td><td>6,672</td><td>81.04%</td><td>0.50</td><td>91.04%</td></tr>
+  <tr><td>80%</td><td>7,625</td><td>81.11%</td><td>0.36</td><td>90.80%</td></tr>
+  <tr><td>90%</td><td>8,578</td><td>81.70%</td><td>0.34</td><td>90.70%</td></tr>
+  <tr><td>100%</td><td>9,531</td><td>81.49%</td><td>&ndash;</td><td>90.46%</td></tr>
+</table>
+ 
+<p>
+  <em>Comment:</em> Accuracy rises quickly at first and then levels off. With only 95 reviews the classifier is barely better than guessing (55%), because most words in a new review were never seen in training. Each doubling of the data then helps less: about 3.4 points from roughly 950 to 1,900 reviews, 2.0 points from 1,900 to 3,800, and 1.2 points from 4,800 to 9,500. Half the training data (80.29%) already lands just above the lower edge of the full-data confidence interval (79.9%&ndash;83.0%). The 90% point coming out slightly higher than 100% is noise, not a real dip.
+</p>
+<p>
+  The gray line explains the shape. With little data, the model fits its training reviews almost perfectly (up to 97.6%) but generalizes badly, a gap of more than 30 points: it has memorized which rare words appeared in which review. As the data grows, training accuracy falls and test accuracy rises, and the gap narrows to 9 points. The spread between random subsets shrinks the same way, from &plusmn;5.5 points at 95 reviews to &plusmn;0.3 at 8,578. (At the larger sizes the 5 subsets overlap heavily, which also keeps that spread small.)
+</p>
+<p>
+  The curve is still creeping upward at the full training set, so more reviews would help a little, but probably not by much. The remaining errors come mostly from what a bag-of-words model can't represent (Part 3), not from having too little data.
+</p>
+ 
+<!-- ================= OPTIONAL: INFORMATIVE WORDS ================= -->
+<h2 id="opt-words">Optional - Most Informative Words</h2>
+ 
+<h3>Method</h3>
+<p>
+  A natural measure of how strongly a word indicates a class is the log-ratio
+  $$\text{score}(w) = \log P(w \mid \text{pos}) - \log P(w \mid \text{neg})$$
+  This is exactly how much one occurrence of $w$ moves the classifier's log-odds (Part 3), so it ranks words by their actual effect on the model's decisions. <code>print_top_nb(k, model)</code> prints the $k$ words with the highest score (most positive) and the lowest (most negative). Following the handout's hint, I compared several smoothing strengths, since $\alpha$ changes these scores a lot more than it changes accuracy.
+</p>
+ 
+<h3>Results</h3>
+<p><strong>Top 15 words for each class at four smoothing strengths</strong> (score in brackets):</p>
+<table>
+  <tr><th>$\alpha$</th><th>Most positive</th><th>Most negative</th></tr>
+  <tr><td>1</td><td>pluto (+4.10), lieutenant, maizon, powell, flaxseed, picard, spider-man, jakes, onenote, photographers, snack, snapfire, buffy, encarta, valjean</td><td>seagal (&minus;3.75), nis, lisbon, blah, gnr, e18, rip-off, the&#9050;*, dennett, bras, trite, uninstalled, cheaply, ludemann, and&#9050;*</td></tr>
+  <tr><td>3</td><td>pluto (+3.04), lieutenant, buffy, keaton, commander, maizon, powell, flaxseed, illustrator, cs, tng, picard, spider-man, drawback, nancy</td><td>seagal (&minus;2.69), refund, warranty, roxio, nis, waste, uninstalled, repair, lisbon, horrible, disappointing, blah, defective, lame, boring</td></tr>
+  <tr><td><strong>100</strong></td><td><strong>excellent (+1.00), easy, highly, great, amazing, season, wonderful, best, love, perfect, lens, favorite, lenses, job, fun</strong></td><td><strong>waste (&minus;1.18), worst, boring, support, horrible, poor, bad, nothing, money, customer, terrible, disappointed, unfortunately, ?, worse</strong></td></tr>
+  <tr><td>1000</td><td>great (+0.50), easy, best, love, excellent, lens, also, well, highly, life, can, use, as, wonderful, amazing</td><td>? (&minus;0.39), not, bad, n't, money, nothing, no, support, waste, did, was, they, do, would, worst</td></tr>
+</table>
+<p style="font-size: 13px; color: #555;">Words with equal scores are listed alphabetically. * "the&#9050;" and "and&#9050;" are "the" and "and" followed by an invisible control character (Ctrl-Z). In the data file this character replaces letters that were lost in an encoding conversion, mostly accented ones (e.g. "bu&#9050;uel" for Bu&ntilde;uel). It affects about 15 of the 11,914 reviews, and both of these tokens come from a single negative review that is full of them.</p>
+ 
+<figure>
+  <img src="media/plot_a4_opt_informative_words.png" alt="Scatterplot of word polarity score vs frequency">
+  <figcaption>Figure 4: Every word seen at least 20 times in training, placed by its polarity score at $\alpha = 100$ (x) and how often it occurs (y, log scale). Green leans positive, red negative, and dot size grows with frequency. The 15 strongest words for each class are labelled.</figcaption>
+</figure>
+ 
+<p>
+  <em>Comment:</em> The hint is right: at low smoothing the "most informative" words are mostly names and oddities, not sentiment. "pluto" tops the positive list at $\alpha = 1$, but all 60 of its occurrences are in <strong>one</strong> positive DVD review. "maizon" (a book character) and "lisbon" are single reviews too, and "seagal" comes from 4 negative reviews of Steven Seagal films. With weak smoothing, a word repeated many times inside one review gets a huge count in one class and almost none in the other, so its ratio is extreme even though it says nothing about sentiment in general. Compare "great", which appears in 2,106 different reviews.
+</p>
+<p>
+  Stronger smoothing adds the same pseudo-count to both classes, which pulls words with little evidence towards a score of 0. Only words that are both frequent and lopsided keep a large score. At $\alpha = 100$ the lists read like a sentiment dictionary: <em>excellent, easy, highly, great, amazing, wonderful, perfect</em> against <em>waste, worst, boring, horrible, poor, terrible, disappointed</em>. If $\alpha$ goes too far ($1000$), sheer frequency starts to dominate, and common function words creep in: "also", "can" and "as" on the positive side; "?", "not", "n't", "did" and "was" on the negative side.
+</p>
+<p>
+  Some of the $\alpha = 100$ words are not general sentiment words, and they echo Part 3:
+</p>
+<ul>
+  <li><strong>"support", "customer" and "money"</strong> are negative because people mention customer support and wasted money when something goes wrong, especially in camera and software reviews.</li>
+  <li><strong>"lens", "lenses" and "season"</strong> are positive because of which products people reviewed: camera reviews that discuss lenses tend to be enthusiasts' reviews, and "season" comes from TV box sets on DVD that fans buy.</li>
+  <li><strong>"?"</strong> is negative: rhetorical questions ("what were they thinking?") are a feature of complaints.</li>
+  <li><strong>The negation words</strong> ("not", "n't", "no", "nothing") all lean negative (Figure 4 and the $\alpha = 1000$ list), which is why "not bad" was misclassified in Part 1.</li>
+</ul>
+<p>
+  This choice of $\alpha$ is for <em>interpreting</em> the model, not for classifying with it: Part 2 shows $\alpha = 100$ classifies worse (77.4% in cross-validation vs. 80.6% at $\alpha = 3$). The rare words are still informative in a narrow sense: if "pluto" shows up, the review probably is about that one well-liked DVD.
+</p>
+ 
+<!-- ================= OPTIONAL: DOMAIN SENSITIVITY ================= -->
+<h2 id="opt-domain">Optional - Domain Sensitivity</h2>
+ 
+<h3>Method</h3>
+<p>
+  Each topic's reviews are split 80/20 on their own (in file order), giving about 1,600 training and 400 test reviews per topic. I trained one classifier per topic ($\alpha = 3$) and tested every classifier on every topic's test set, which gives a 6&times;6 table. The diagonal is the usual in-domain accuracy; everything else is cross-domain.
+</p>
+<p>
+  For the focus pair the handout suggests, camera and books, I compare the in-domain and cross-domain classifiers <em>on the same test set</em>. Because both classifiers label the same reviews, the right test is McNemar's test: it only looks at reviews where exactly one of the two classifiers is right, and asks whether that split is more lopsided than chance. Confidence intervals are Wilson intervals as in Part 2.
+</p>
+ 
+<h3>Results</h3>
+<figure>
+  <img src="media/plot_a4_opt_domain_matrix.png" alt="6 by 6 accuracy matrix, trained on one topic and tested on another">
+  <figcaption>Figure 5: Accuracy (%) for each training topic (rows) on each test topic (columns). The diagonal (bold) is in-domain.</figcaption>
+</figure>
+ 
+<p><strong>Camera and books</strong></p>
+<table>
+  <tr><th>Trained on</th><th>Tested on</th><th>Accuracy</th><th>95% CI</th></tr>
+  <tr><td>camera</td><td>camera</td><td><strong>85.50%</strong></td><td>[81.71%, 88.61%]</td></tr>
+  <tr><td>books</td><td>camera</td><td>66.50%</td><td>[61.74%, 70.95%]</td></tr>
+  <tr><td>books</td><td>books</td><td><strong>75.75%</strong></td><td>[71.32%, 79.69%]</td></tr>
+  <tr><td>camera</td><td>books</td><td>71.75%</td><td>[67.15%, 75.94%]</td></tr>
+</table>
+<table>
+  <tr><th>Test set</th><th>Drop (in-domain &rarr; cross-domain)</th><th>Right only in-domain</th><th>Right only cross-domain</th><th>McNemar $p$</th></tr>
+  <tr><td>camera</td><td><strong>19.0 points</strong> (85.5% &rarr; 66.5%)</td><td>114</td><td>38</td><td>$5.1 \times 10^{-10}$</td></tr>
+  <tr><td>books</td><td>4.0 points (75.8% &rarr; 71.8%)</td><td>71</td><td>55</td><td>0.18</td></tr>
+</table>
+ 
+<p>
+  <em>Comment:</em> Applying a classifier to a different kind of product costs accuracy, and how much depends a lot on the direction. A book-review classifier applied to camera reviews drops <strong>19 points</strong>, from 85.5% to 66.5%, which is highly significant ($p = 5 \times 10^{-10}$). Going the other way, a camera-review classifier applied to book reviews drops only 4 points, from 75.8% to 71.8%, and that difference is not statistically significant ($p = 0.18$): it's within what 400 test reviews can resolve. Averaged over all 30 cross-domain pairs, accuracy is 70.5% against 81.0% in-domain, a drop of 10.5 points.
+</p>
+<p>
+  Part of the reason is vocabulary. The most common camera words that <em>never appear</em> in the book training reviews are battery, sony, zoom, screen, nikon, camcorder, lenses, lcd, tripod and charger, and in the other direction author, characters, novel, chapter, plot and character. Words a classifier never saw get the same small smoothed probability in both classes, so they contribute almost nothing, and the decision rests on whatever shared words remain. Words that <em>are</em> shared can also mean different things: "service" is negative in camera reviews (complaints about repairs and support) but slightly positive in book reviews, "easy" is strongly positive for cameras but barely matters for books, and "little" and "enough" lean positive for cameras ("small enough to carry") but negative for books.
+</p>
+<p>
+  The asymmetry has a plausible explanation. Camera reviews are about whether a product works, and the words that carry that judgement (great, easy, waste, disappointed) also show up in book reviews, so a camera-trained model brings usable general sentiment words with it. Book reviews spend much of their length on content (plot, characters, the author's ideas), and words like "boring" or "characters" don't help with cameras. Books are also the hardest domain even in-domain (75.8%, the lowest on the diagonal), so there was less accuracy to lose.
+</p>
+<p>
+  The full matrix also shows a rough grouping. Topics tend to transfer better within one of two groups:
+</p>
+<ul>
+  <li><strong>Media:</strong> books, dvd and music. A dvd- or music-trained model gets 76&ndash;78% on the other two media topics.</li>
+  <li><strong>Products:</strong> camera, health and software. Health&rarr;camera reaches 77.8% and health&rarr;software 76.8%.</li>
+</ul>
+<p>
+  Averaged over the pairs, transfer within a group is 74.7% (12 pairs) against 67.7% between groups (18 pairs), and the two worst pairs both cross groups: software&rarr;books at 57.2%, barely above chance, and books&rarr;health at 60.0%. The grouping isn't clean, though. A books-trained model transfers poorly even to dvd (66.5%), consistent with books being the hardest topic, and some between-group pairs do reasonably well (health&rarr;music 73.8%). This broadly matches the finding in Blitzer et al. (2007) that similar domains adapt better than dissimilar ones. It also shows why the full classifier in Part 2, trained on all six topics together, holds up across topics: it has seen the vocabulary of all of them.
+</p>
+ 
+<h3>Code</h3>
+<p>
+  Full implementation files:
+  <a href="https://github.com/victoriachakma/VC572/blob/main/4/a4.py" target="_blank" rel="noopener noreferrer">a4.py on GitHub &#8599;</a> |
+  <a href="https://github.com/victoriachakma/VC572/blob/main/4/a4optional.py" target="_blank" rel="noopener noreferrer">a4optional.py on GitHub &#8599;</a>
+</p>
+<p>The functions follow the handout's names: <code>read_documents</code>, <code>train_nb</code>, <code>score_doc_label</code>, <code>classify_nb</code>, <code>classify_documents</code> and <code>accuracy</code>. <code>sanity_checks</code> (Part 1), <code>evaluate</code> (Part 2) and <code>error_analysis</code> (Part 3) produce the tables and figures for the required parts. <code>a4optional.py</code> imports the classifier from <code>a4.py</code>, so the optional tasks use exactly the same Naive Bayes code; its <code>learning_curve</code>, <code>print_top_nb</code> / <code>informative_features</code> and <code>domain_sensitivity</code> functions produce the optional sections. Only NumPy, SciPy (for the confidence interval and binomial test) and Matplotlib are used; scikit-learn is not. The data file is read from the same folder as the script, and figures are saved to <code>media/</code> next to it.</p>
+ 
+<p><strong>Training:</strong></p>
+<pre><code>def train_nb(documents, labels, alpha=1.0):
+    classes = sorted(set(labels))
+    n_docs = Counter(labels)
+    word_counts = {c: Counter() for c in classes}
+    for doc, c in zip(documents, labels):
+        word_counts[c].update(doc)
+    vocab = set().union(*word_counts.values())
+    V = len(vocab) + 1                          # +1 reserves one slot for "any unseen word"
+ 
+    log_prior, log_lik, log_unseen = {}, {}, {}
+    for c in classes:
+        total = sum(word_counts[c].values())
+        denom = np.log(total + alpha * V)
+        log_prior[c] = np.log(n_docs[c] / len(labels))
+        log_lik[c] = {w: np.log(word_counts[c][w] + alpha) - denom for w in vocab}
+        log_unseen[c] = np.log(alpha) - denom   # same formula with a count of 0
+    return {"classes": classes, "alpha": alpha, "vocab_size": len(vocab),
+            "log_prior": log_prior, "log_lik": log_lik, "log_unseen": log_unseen,
+            "word_counts": word_counts}</code></pre>
+ 
+<p><strong>Scoring and classifying:</strong></p>
+<pre><code>def score_doc_label(document, label, model):
+    ll, unseen = model["log_lik"][label], model["log_unseen"][label]
+    return model["log_prior"][label] + sum(ll.get(w, unseen) for w in document)
+ 
+ 
+def classify_nb(document, model):
+    return max(model["classes"], key=lambda c: score_doc_label(document, c, model))
+ 
+ 
+def classify_documents(docs, model):
+    return [classify_nb(d, model) for d in docs]
+ 
+ 
+def accuracy(true_labels, guessed_labels):
+    assert len(true_labels) == len(guessed_labels) and len(true_labels) &gt; 0
+    return sum(t == g for t, g in zip(true_labels, guessed_labels)) / len(true_labels)</code></pre>
+ 
+<p><strong>Optional - most informative words</strong> (from <code>a4optional.py</code>):</p>
+<pre><code>def word_log_ratios(model, pos="pos", neg="neg"):
+    """For every training word: log P(w | pos) - log P(w | neg). This is exactly how much
+    one occurrence of the word moves the classifier's log-odds."""
+    lp, ln = model["log_lik"][pos], model["log_lik"][neg]
+    return {w: lp[w] - ln[w] for w in lp}
+ 
+ 
+def print_top_nb(k, model, pos="pos", neg="neg"):
+    """Print the k words that push hardest towards each class."""
+    r = word_log_ratios(model, pos, neg)
+    ranked = sorted(r, key=r.get)
+    top_pos, top_neg = ranked[::-1][:k], ranked[:k]
+    print(f"  alpha = {model['alpha']:g}")
+    print(f"    {pos}: " + ", ".join(f"{w} ({r[w]:+.2f})" for w in top_pos))
+    print(f"    {neg}: " + ", ".join(f"{w} ({r[w]:+.2f})" for w in top_neg))
+    return top_pos, top_neg</code></pre>
+ 
+</body>
+</html>
+ 
