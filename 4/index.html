@@ -257,7 +257,7 @@
 <p style="font-size: 13px; color: #555;">Words with equal scores are listed alphabetically. * "the&#9050;" and "and&#9050;" are "the" and "and" followed by an invisible control character (Ctrl-Z). In the data file this character replaces letters that were lost in an encoding conversion, mostly accented ones (e.g. "bu&#9050;uel" for Bu&ntilde;uel). It affects about 15 of the 11,914 reviews, and both of these tokens come from a single negative review that is full of them.</p>
  
 <figure>
-  <img src="media/plot_a4_opt_informative_words.png" alt="Scatterplot of word polarity score vs frequency">
+  <img src="media/plot_a4_opt_informative_words.png" alt="Scatterplot of word polarity score vs frequency" width="1000">
   <figcaption>Figure 4: Every word seen at least 20 times in training, placed by its polarity score at $\alpha = 100$ (x) and how often it occurs (y, log scale). Green leans positive, red negative, and dot size grows with frequency. The 15 strongest words for each class are labelled.</figcaption>
 </figure>
  
@@ -380,14 +380,11 @@ def accuracy(true_labels, guessed_labels):
  
 <p><strong>Optional - most informative words</strong> (from <code>a4optional.py</code>):</p>
 <pre><code>def word_log_ratios(model, pos="pos", neg="neg"):
-    """For every training word: log P(w | pos) - log P(w | neg). This is exactly how much
-    one occurrence of the word moves the classifier's log-odds."""
     lp, ln = model["log_lik"][pos], model["log_lik"][neg]
     return {w: lp[w] - ln[w] for w in lp}
  
  
 def print_top_nb(k, model, pos="pos", neg="neg"):
-    """Print the k words that push hardest towards each class."""
     r = word_log_ratios(model, pos, neg)
     ranked = sorted(r, key=r.get)
     top_pos, top_neg = ranked[::-1][:k], ranked[:k]
